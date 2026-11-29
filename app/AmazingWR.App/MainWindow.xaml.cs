@@ -57,10 +57,11 @@ public partial class MainWindow : Window
         SetWindowMode(authenticated: false);
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         _settings = LoadSettings();
+        _hadAccountAtStart = !string.IsNullOrWhiteSpace(_settings.UserId);
         _theme = Themes.FirstOrDefault(theme => theme.Id == _settings.Theme) ?? Themes[0];
         ApplyTheme(_theme);
         SourceInitialized += (_, _) => ApplyCaptionColors();
-        PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && UpdateOverlay.Visibility == Visibility.Visible && UpdateAskPanel.Visibility == Visibility.Visible) HideUpdateOverlay(); };
+        PreviewKeyDown += (_, e) => { if (e.Key != System.Windows.Input.Key.Escape) return; if (UpdateOverlay.Visibility == Visibility.Visible) { if (UpdateAskPanel.Visibility == Visibility.Visible) HideUpdateOverlay(); } else if (WhatsNewOverlay.Visibility == Visibility.Visible) CloseWhatsNew(); };
         if (string.IsNullOrWhiteSpace(_settings.MachineId)) _settings.MachineId = Guid.NewGuid().ToString("D");
         SaveSettings();
         FillGroupServerBox();
@@ -80,6 +81,8 @@ public partial class MainWindow : Window
         CallsToggle.IsChecked = _settings.Calls;
         BoothBuyToggle.IsChecked = _settings.BoothBuy;
         BoothSellToggle.IsChecked = _settings.BoothSell;
+        VehicleSellToggle.IsChecked = _settings.VehicleSell;
+        VehicleBuyToggle.IsChecked = _settings.VehicleBuy;
         BoothDropToggle.IsChecked = _settings.BoothDrop;
         HungerToggle.IsChecked = _settings.Hunger;
         ThirstToggle.IsChecked = _settings.Thirst;
@@ -308,6 +311,7 @@ public partial class MainWindow : Window
         UpdateStatusTiles();
         _lastProfileRefresh = DateTime.UtcNow;
         UpdateSubscription();
+        ShowWhatsNewIfUpdated();
         _ = RefreshAppVersionAsync();
         _ = RefreshDiscordStatusAsync();
         ResetTailToEnd();
@@ -637,6 +641,8 @@ public partial class MainWindow : Window
         }
         else if (lower.Contains("павильон") && (lower.Contains("слёт") || lower.Contains("слет") || lower.Contains("освобод") || lower.Contains("истекает")))
         { category = "Павильон"; summary = "Слёт"; enabled = _monitoring && _settings.BoothDrop; }
+        else if (TryParseVehicleTrade(rawText, out var vehicleSale, out var vehicleSummary))
+        { category = "Транспорт"; summary = vehicleSummary; enabled = _monitoring && (vehicleSale ? _settings.VehicleSell : _settings.VehicleBuy); }
         else if (TryParseBoothTrade(rawText, out var boothTrade))
         {
             category = "Павильон";
@@ -660,7 +666,7 @@ public partial class MainWindow : Window
         if (!enabled) return;
         if (_settings.Language == "en")
         {
-            category = category switch { "Нужды" => "Needs", "Павильон" => "Booth", "Телефон" => "Phone", "Майнинг" => "Mining", "Напоминание" => "Reminder", _ => category };
+            category = category switch { "Нужды" => "Needs", "Павильон" => "Booth", "Телефон" => "Phone", "Майнинг" => "Mining", "Транспорт" => "Transport", "Напоминание" => "Reminder", _ => category };
             summary = summary switch { "Жажда" => "Thirst", "Голод" => "Hunger", "Баня" => "Bath", "Малая нужда" => "Need", "Дом ограблен: майнинг-ферма отключена до ремонта" => "House robbed: mining farm is off until repaired", "Слёт" => "Booth expiry", "Покупка в вашем павильоне" => "Booth purchase", "Продажа в вашем павильоне" => "Booth sale", _ => summary.Replace("Входящий:", "Incoming:") };
         }
         AddEventAndNotify(match.Groups["time"].Value, category, summary);
@@ -696,11 +702,12 @@ public partial class MainWindow : Window
         "Павильон" or "Booth" => "Павильон",
         "Телефон" or "Phone" or "SMS" or "Звонок" or "Call" => "Телефон",
         "Майнинг" or "Mining" => "Майнинг",
+        "Транспорт" or "Transport" => "Транспорт",
         _ => null
     };
 
     private string LocalizedHistoryCategory(string category) => _settings.Language == "en"
-        ? category switch { "Нужды" => "Needs", "Павильон" => "Booth", "Телефон" => "Phone", "Майнинг" => "Mining", _ => category }
+        ? category switch { "Нужды" => "Needs", "Павильон" => "Booth", "Телефон" => "Phone", "Майнинг" => "Mining", "Транспорт" => "Transport", _ => category }
         : category;
 
     // Version 1.1.4–1.1.6 saved the house robbery under "Нужды"; those entries belong to the mining tab too.
@@ -821,6 +828,23 @@ public partial class MainWindow : Window
 
     private sealed record PhonebookRow(PhonebookEntry Left, PhonebookEntry? Right);
 
+    // Click on a nickname or a number in the phonebook copies it and shows a short note at the bottom of the window.
+    private int _copyToastToken;
+
+    private async void CopyContact_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string value } || value.Length == 0) return;
+        string note;
+        try { System.Windows.Clipboard.SetDataObject(value, true); note = T($"Скопировано: {value}", $"Copied: {value}"); }
+        catch (Exception ex) { Log.Write($"Could not copy to the clipboard: {ex.Message}"); note = T("Не удалось скопировать, попробуйте ещё раз", "Could not copy, try again"); }
+        var token = ++_copyToastToken;
+        CopyToastText.Text = note;
+        CopyToast.Visibility = Visibility.Visible;
+        CopyToast.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        await Task.Delay(1500);
+        if (token == _copyToastToken) CopyToast.Visibility = Visibility.Collapsed;
+    }
+
     private void PhonebookSearch_Changed(object sender, TextChangedEventArgs e) => ApplyPhonebookFilter();
     private void PhonebookSearchClear_Click(object sender, RoutedEventArgs e) => PhonebookSearchBox.Clear();
     private async void RefreshPhonebook_Click(object sender, RoutedEventArgs e) => await RefreshPhonebookAsync();
@@ -844,8 +868,8 @@ public partial class MainWindow : Window
     {
         if (sender is not Button button || button.Tag is not string category) return;
         _historyFilter = category;
-        var active = category switch { "Нужды" => HistoryNeedsButton, "Павильон" => HistoryBoothButton, "Телефон" => HistoryPhoneButton, "Майнинг" => HistoryMiningButton, _ => HistoryAllButton };
-        foreach (var item in new[] { HistoryAllButton, HistoryNeedsButton, HistoryBoothButton, HistoryPhoneButton, HistoryMiningButton })
+        var active = category switch { "Нужды" => HistoryNeedsButton, "Павильон" => HistoryBoothButton, "Телефон" => HistoryPhoneButton, "Майнинг" => HistoryMiningButton, "Транспорт" => HistoryVehicleButton, _ => HistoryAllButton };
+        foreach (var item in new[] { HistoryAllButton, HistoryNeedsButton, HistoryBoothButton, HistoryPhoneButton, HistoryMiningButton, HistoryVehicleButton })
         {
             Highlight(item, ReferenceEquals(item, active));
         }
@@ -872,7 +896,7 @@ public partial class MainWindow : Window
         HistoryClearButton.Content = T("🗑 Очистить", "🗑 Clear");
         // Local only: the server keeps the history, the client just stops showing entries up to this moment (also after a refresh or restart).
         var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-        foreach (var category in _historyFilter == "Все" ? new[] { "Нужды", "Павильон", "Телефон", "Майнинг" } : new[] { _historyFilter }) _settings.HistoryClearedAt[category] = now;
+        foreach (var category in _historyFilter == "Все" ? new[] { "Нужды", "Павильон", "Телефон", "Майнинг", "Транспорт" } : new[] { _historyFilter }) _settings.HistoryClearedAt[category] = now;
         SaveSettings();
         for (var i = _historyItems.Count - 1; i >= 0; i--)
             if (_historyFilter == "Все" || CanonicalHistoryCategory(_historyItems[i].Category) == _historyFilter) _historyItems.RemoveAt(i);
@@ -980,6 +1004,29 @@ public partial class MainWindow : Window
         return false;
     }
 
+    // Car deals between players, as the game writes them:
+    //   Viktor_Varaygov только что приобрел Ваш транспорт Porsche 911 964 за 12 млн. руб.
+    //   Вы приобрели Volkswagen ID. Buzz с номерами нет номеров за 200 тыс. руб. у игрока Levon Falin
+    // Both patterns are anchored to the start of the line, so a player saying the same words in chat ("Name[5]: …") does not count.
+    private static bool TryParseVehicleTrade(string text, out bool isSale, out string summary)
+    {
+        var line = Regex.Replace(text, @"\{[0-9A-Fa-f]{6}\}", "").Trim();
+        const string price = @"(?<price>\d[\d\s.,]*(?:(?:тыс|млн|млрд)\.?[\d\s.,]*)*руб(?:лей|ля)?)\.?";
+        var sale = Regex.Match(line, @"^(?<player>[\p{L}\p{N}_]+(?: [\p{L}\p{N}_]+)?)\s+только\s+что\s+приобр[её]ла?\s+Ваш\s+транспорт\s+(?<car>.+?)\s+за\s+" + price + "$", RegexOptions.IgnoreCase);
+        if (sale.Success)
+        {
+            isSale = true;
+            summary = $"Продажа транспорта\nТранспорт: {sale.Groups["car"].Value}\nКупил: {sale.Groups["player"].Value}\nЦена: {sale.Groups["price"].Value.Trim()}.";
+            return true;
+        }
+        var buy = Regex.Match(line, @"^Вы\s+приобрели\s+(?<car>.+?)(?:\s+с\s+номерами\s+(?<plate>.+?))?\s+за\s+" + price + @"\s+у\s+игрока\s+(?<player>.+?)\.?$", RegexOptions.IgnoreCase);
+        isSale = false;
+        if (!buy.Success) { summary = ""; return false; }
+        var plate = buy.Groups["plate"].Success ? $"\nНомера: {buy.Groups["plate"].Value}" : "";
+        summary = $"Покупка транспорта\nТранспорт: {buy.Groups["car"].Value}{plate}\nПродал: {buy.Groups["player"].Value}\nЦена: {buy.Groups["price"].Value.Trim()}.";
+        return true;
+    }
+
     private static string CleanTradeItem(string item) => Regex.Replace(item.Trim(), @"\s+", " ").TrimEnd('.', ' ');
 
     private static string ExtractTradeQuantity(string item)
@@ -1011,6 +1058,8 @@ public partial class MainWindow : Window
         _settings.Calls = CallsToggle.IsChecked == true;
         _settings.BoothBuy = BoothBuyToggle.IsChecked == true;
         _settings.BoothSell = BoothSellToggle.IsChecked == true;
+        _settings.VehicleSell = VehicleSellToggle.IsChecked == true;
+        _settings.VehicleBuy = VehicleBuyToggle.IsChecked == true;
         _settings.BoothDrop = BoothDropToggle.IsChecked == true;
         _settings.Hunger = HungerToggle.IsChecked == true;
         _settings.Thirst = ThirstToggle.IsChecked == true;
@@ -1061,7 +1110,7 @@ public partial class MainWindow : Window
             ["ПАРОЛЬ"] = "PASSWORD", ["Задать или забыли пароль?"] = "Set or forgot your password?",
             ["Сохранить пароль"] = "Save password", ["Входить автоматически"] = "Sign in automatically",
             ["Войти"] = "Log in",
-            ["Получить доступ в Telegram"] = "Get access in Telegram", ["Поддержка"] = "Support", ["Оформление"] = "Appearance", ["Доступно обновление"] = "Update available", ["ТЕМА ОФОРМЛЕНИЯ"] = "THEME", ["Цвета серверов Amazing RP: акценты, фон и герой на главном экране."] = "Amazing RP server colours: accents, background and the hero on the main screen.", ["Идеи и ошибки"] = "Ideas and bugs",
+            ["Получить доступ в Telegram"] = "Get access in Telegram", ["Поддержка"] = "Support", ["Оформление"] = "Appearance", ["Доступно обновление"] = "Update available", ["Что нового"] = "What’s new", ["ТЕМА ОФОРМЛЕНИЯ"] = "THEME", ["Цвета серверов Amazing RP: акценты, фон и герой на главном экране."] = "Amazing RP server colours: accents, background and the hero on the main screen.", ["Идеи и ошибки"] = "Ideas and bugs",
             ["Обзор"] = "Overview", ["История"] = "History", ["Телефонная книга"] = "Phonebook", ["Поиск по имени или номеру"] = "Search by name or number", ["Общая база входящих номеров игроков · сортировка по последнему контакту"] = "Shared player contact list · sorted by last contact", ["ТЕЛЕФОН"] = "PHONE", ["ПОСЛЕДНЕЕ ИЗМЕНЕНИЕ"] = "LAST UPDATED", ["ИЗМЕНЁН"] = "UPDATED", ["Настройки"] = "Settings", ["Выйти из аккаунта"] = "Log out",
             ["Уведомления"] = "Notifications", ["Настройки программы"] = "App settings",
             ["Разделы и параметры AmzWR"] = "AmzWR sections and preferences",
@@ -1072,7 +1121,7 @@ public partial class MainWindow : Window
             ["Уведомления о голоде"] = "Hunger alerts", ["Уведомления о жажде"] = "Thirst alerts", ["Уведомления о бане"] = "Bath alerts", ["Уведомления об ограблении дома"] = "House robbery alerts", ["Уведомления о малой нужде"] = "Need alerts",
             ["ВХОД И ФАЙЛ ЛОГА"] = "LOGIN AND LOG FILE", ["Входить автоматически при запуске"] = "Sign in automatically on launch", ["Выбрать файл chatlog.txt"] = "Choose chatlog.txt", ["✨ Обновить AmzWR"] = "✨ Update AmzWR", ["ВИДИМОСТЬ ВКЛАДОК"] = "TAB VISIBILITY", ["Показывать «Уведомления»"] = "Show Notifications", ["Эту вкладку нельзя скрыть, чтобы настройки всегда оставались доступны."] = "This tab stays visible so settings remain accessible.",
             ["Тема: ночь"] = "Theme: night", ["Тема: день"] = "Theme: day", ["ЯЗЫК"] = "LANGUAGE", ["Панель управления"] = "Dashboard", ["Состояние подключения и последние события игры"] = "Connection status and recent game events", ["МОНИТОРИНГ"] = "MONITORING", ["Все функции включены"] = "All features enabled", ["Все функции выключены"] = "All features disabled", ["ПОДПИСКА"] = "SUBSCRIPTION", ["ОСТАЛОСЬ"] = "REMAINING", ["Выбрать лог"] = "Choose log", ["СОСТОЯНИЕ СЕРВЕРА"] = "SERVER STATUS", ["Есть соединение с сервером"] = "Server connected", ["Нет соединения с сервером"] = "No server connection", ["Amazing.exe запущена"] = "Amazing.exe is running", ["Amazing.exe не запущена"] = "Amazing.exe is not running",
-            ["Нужды"] = "Needs", ["Павильон"] = "Booth", ["Телефон"] = "Phone", ["Майнинг"] = "Mining", ["История уведомлений"] = "Notification history", ["Нужды, события павильона и телефонные уведомления сохраняются в вашей истории на сервере."] = "Needs, booth events and phone alerts are saved to your history on the server.", ["Открыть историю →"] = "Open history →", ["События сохраняются на сервере и доступны после перезапуска."] = "Events are stored on the server and remain available after restart.", ["↻ Обновить"] = "↻ Refresh", ["Свободная группа"] = "Free group", ["Свободные группы"] = "Free groups", ["Все серверы"] = "All servers", ["Написать автору ↗"] = "Message the author ↗", ["Открыть пост в Telegram ↗"] = "Open the post in Telegram ↗", ["Поиск по тексту и автору"] = "Search by text or author", ["Новые посты из группы без перехода в мессенджер."] = "New posts from the group without leaving the app.", ["Открыть в Telegram ↗"] = "Open in Telegram ↗", ["Постов пока нет. Новые появятся здесь, как только их опубликуют в группе."] = "No posts yet. New ones will appear here as soon as they are published in the group.", ["🗑 Очистить"] = "🗑 Clear", ["Все"] = "All", ["СЕРВЕР"] = "SERVER", ["Онлайн"] = "Online", ["Нет соединения"] = "Offline", ["AMZWR  ·  ТИХИЙ ПОМОЩНИК"] = "AMZWR  ·  QUIET GAME ASSISTANT", ["Следит за чатом.\nОстаётся вне игры."] = "Watches the chat.\nStays outside the game.", ["AMAZINGWR  ·  ПАВИЛЬОН"] = "AMAZINGWR  ·  BOOTH", ["Статистика торговли"] = "Trading stats", ["Сегодня"] = "Today", ["Неделя"] = "Week", ["Месяц"] = "Month", ["Продажи"] = "Sales", ["Закупки"] = "Purchases", ["Считается по истории сделок в павильоне"] = "Based on your booth trade history",["CHATLOG"] = "CHATLOG"
+            ["Нужды"] = "Needs", ["Павильон"] = "Booth", ["Телефон"] = "Phone", ["Майнинг"] = "Mining", ["Транспорт"] = "Transport", ["ТРАНСПОРТ"] = "VEHICLES", ["Уведомления о продаже авто"] = "Car sale alerts", ["Уведомления о покупке авто"] = "Car purchase alerts", ["История уведомлений"] = "Notification history", ["Нужды, события павильона и телефонные уведомления сохраняются в вашей истории на сервере."] = "Needs, booth events and phone alerts are saved to your history on the server.", ["Открыть историю →"] = "Open history →", ["События сохраняются на сервере и доступны после перезапуска."] = "Events are stored on the server and remain available after restart.", ["↻ Обновить"] = "↻ Refresh", ["Свободная группа"] = "Free group", ["Свободные группы"] = "Free groups", ["Все серверы"] = "All servers", ["Написать автору ↗"] = "Message the author ↗", ["Открыть пост в Telegram ↗"] = "Open the post in Telegram ↗", ["Поиск по тексту и автору"] = "Search by text or author", ["Новые посты из группы без перехода в мессенджер."] = "New posts from the group without leaving the app.", ["Открыть в Telegram ↗"] = "Open in Telegram ↗", ["Постов пока нет. Новые появятся здесь, как только их опубликуют в группе."] = "No posts yet. New ones will appear here as soon as they are published in the group.", ["🗑 Очистить"] = "🗑 Clear", ["Все"] = "All", ["СЕРВЕР"] = "SERVER", ["Онлайн"] = "Online", ["Нет соединения"] = "Offline", ["AMZWR  ·  ТИХИЙ ПОМОЩНИК"] = "AMZWR  ·  QUIET GAME ASSISTANT", ["Следит за чатом.\nОстаётся вне игры."] = "Watches the chat.\nStays outside the game.", ["AMAZINGWR  ·  ПАВИЛЬОН"] = "AMAZINGWR  ·  BOOTH", ["Статистика торговли"] = "Trading stats", ["Сегодня"] = "Today", ["Неделя"] = "Week", ["Месяц"] = "Month", ["Продажи"] = "Sales", ["Закупки"] = "Purchases", ["Считается по истории сделок в павильоне"] = "Based on your booth trade history",["CHATLOG"] = "CHATLOG"
         };
         var words = english ? translations : translations.ToDictionary(pair => pair.Value, pair => pair.Key);
 
@@ -1431,6 +1480,8 @@ public partial class MainWindow : Window
         public bool Calls { get; set; } = true;
         public bool BoothBuy { get; set; } = true;
         public bool BoothSell { get; set; } = true;
+        public bool VehicleSell { get; set; } = true;
+        public bool VehicleBuy { get; set; } = true;
         public bool BoothDrop { get; set; } = true;
         public bool Hunger { get; set; } = true;
         public bool Thirst { get; set; } = true;
@@ -1441,6 +1492,7 @@ public partial class MainWindow : Window
         public Dictionary<string, long> HistoryClearedAt { get; set; } = [];
         public bool ShowNotificationsTab { get; set; } = true;
         public string Theme { get; set; } = "red";
+        public string LastSeenVersion { get; set; } = "";
         public bool DarkTheme { get; set; } = true;
         public string Language { get; set; } = "ru";
     }
@@ -1453,12 +1505,13 @@ public partial class MainWindow : Window
     private sealed record HistoryEntry(string Time, string Category, string Text)
     {
         // Category may be localised ("Needs"/"Booth"/"Phone"); colours follow the Russian key.
-        private string Key => Category switch { "Needs" => "Нужды", "Booth" => "Павильон", "Phone" => "Телефон", "Mining" => "Майнинг", _ => Category };
+        private string Key => Category switch { "Needs" => "Нужды", "Booth" => "Павильон", "Phone" => "Телефон", "Mining" => "Майнинг", "Transport" => "Транспорт", _ => Category };
         private System.Windows.Media.Color AccentColor => Key switch
         {
             "Нужды" => System.Windows.Media.Color.FromRgb(0xFF, 0x2E, 0x2E),
             "Павильон" => System.Windows.Media.Color.FromRgb(0xF2, 0xC4, 0x6D),
             "Майнинг" => System.Windows.Media.Color.FromRgb(0xFF, 0x8A, 0x3D),
+            "Транспорт" => System.Windows.Media.Color.FromRgb(0x2D, 0xD4, 0xBF),
             _ => System.Windows.Media.Color.FromRgb(0x5B, 0xB8, 0xFF)
         };
         public System.Windows.Media.Brush AccentBrush => Frozen(AccentColor);

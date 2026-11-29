@@ -200,17 +200,30 @@
             <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Trigger></Style.Triggers>
         </Style>
         <!-- One contact card; the phonebook list shows two of them per row so it can be virtualised -->
+        <!-- A piece of text that copies itself on click -->
+        <Style x:Key="CopyText" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="ToolTip" Value="Нажмите, чтобы скопировать"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="5,1" Margin="-5,0,0,0"><ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/></Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource Surface2Brush}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.7"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
         <DataTemplate x:Key="PhonebookCardTemplate">
             <Border Background="{DynamicResource RowBgBrush}" BorderBrush="{DynamicResource BorderThemeBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,10,8">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource AvatarBrush}" VerticalAlignment="Center"><TextBlock Text="{Binding Initial}" FontSize="19" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                     <StackPanel Grid.Column="1" Margin="13,0,10,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" FontSize="16.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                            <Path Data="{StaticResource PhoneIconGeometry}" Fill="{DynamicResource AccentBrush}" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Phone}" FontSize="18" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
+                        <Button Style="{StaticResource CopyText}" Tag="{Binding Name}" Click="CopyContact_Click" AutomationProperties.Name="{Binding Name}"><TextBlock Text="{Binding Name}" FontSize="16.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/></Button>
+                        <Button Style="{StaticResource CopyText}" Tag="{Binding Phone}" Click="CopyContact_Click" Margin="0,3,0,0" AutomationProperties.Name="{Binding Phone}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource PhoneIconGeometry}" Fill="{DynamicResource AccentBrush}" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding Phone}" FontSize="18" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                     <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
                         <Border Background="{Binding ServerChipBrush}" CornerRadius="6" Padding="9,2" HorizontalAlignment="Right"><TextBlock Text="{Binding ServerLabel}" Foreground="{Binding ServerBrush}" FontSize="12" FontWeight="Bold"/></Border>
@@ -417,7 +430,8 @@
                         <Button x:Name="HistoryNeedsButton" Content="Нужды" Tag="Нужды" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Margin="0,0,8,0" Click="HistoryFilter_Click"/>
                         <Button x:Name="HistoryBoothButton" Content="Павильон" Tag="Павильон" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Margin="0,0,8,0" Click="HistoryFilter_Click"/>
                         <Button x:Name="HistoryPhoneButton" Content="Телефон" Tag="Телефон" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Margin="0,0,8,0" Click="HistoryFilter_Click"/>
-                        <Button x:Name="HistoryMiningButton" Content="Майнинг" Tag="Майнинг" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Click="HistoryFilter_Click"/>
+                        <Button x:Name="HistoryMiningButton" Content="Майнинг" Tag="Майнинг" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Margin="0,0,8,0" Click="HistoryFilter_Click"/>
+                        <Button x:Name="HistoryVehicleButton" Content="Транспорт" Tag="Транспорт" Style="{StaticResource RoundButton}" Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Muted}" Padding="15,8" Click="HistoryFilter_Click"/>
                     </StackPanel>
                     <Border Grid.Row="2" Background="{DynamicResource CardBgBrush}" CornerRadius="14" Padding="18" BorderBrush="{DynamicResource BorderThemeBrush}" BorderThickness="1">
                         <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextBrush}" ItemContainerStyle="{StaticResource PlainItem}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
@@ -560,6 +574,11 @@
                                         <Border Style="{StaticResource SettingsRowLast}"><Grid><TextBlock Text="Местное время слёта (чч:мм)" FontSize="14.5" VerticalAlignment="Center"/><TextBox x:Name="BoothDropTimeBox" Style="{StaticResource Input}" Width="96" Padding="10,7" FontSize="14.5" TextAlignment="Center" HorizontalAlignment="Right" Text="06:05" TextChanged="Setting_Changed"/></Grid></Border>
                                     </StackPanel></Border>
                                     <Border Style="{StaticResource SettingsCard}"><StackPanel>
+                                        <TextBlock Style="{StaticResource SettingsHeader}" Text="ТРАНСПОРТ"/>
+                                        <Border Style="{StaticResource SettingsRow}"><Grid><TextBlock Text="Уведомления о продаже авто" FontSize="14.5" VerticalAlignment="Center"/><ToggleButton x:Name="VehicleSellToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed"/></Grid></Border>
+                                        <Border Style="{StaticResource SettingsRowLast}"><Grid><TextBlock Text="Уведомления о покупке авто" FontSize="14.5" VerticalAlignment="Center"/><ToggleButton x:Name="VehicleBuyToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed"/></Grid></Border>
+                                    </StackPanel></Border>
+                                    <Border Style="{StaticResource SettingsCard}"><StackPanel>
                                         <TextBlock Style="{StaticResource SettingsHeader}" Text="НУЖДЫ"/>
                                         <Border Style="{StaticResource SettingsRow}"><Grid><TextBlock Text="Уведомления о голоде" FontSize="14.5" VerticalAlignment="Center"/><ToggleButton x:Name="HungerToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed"/></Grid></Border>
                                         <Border Style="{StaticResource SettingsRow}"><Grid><TextBlock Text="Уведомления о жажде" FontSize="14.5" VerticalAlignment="Center"/><ToggleButton x:Name="ThirstToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed"/></Grid></Border>
@@ -649,6 +668,36 @@
                 </Border>
             </Grid>
             </Grid>
+        <Border x:Name="CopyToast" Visibility="Collapsed" Panel.ZIndex="90" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26" Background="{DynamicResource AccentBrush}" CornerRadius="12" Padding="18,10" IsHitTestVisible="False">
+            <TextBlock x:Name="CopyToastText" Foreground="{DynamicResource AccentTextBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+        </Border>
+        <!-- "What's new": shown once after an update, under the update prompt if a newer version is already waiting -->
+        <Grid x:Name="WhatsNewOverlay" Visibility="Collapsed" Panel.ZIndex="95">
+            <Rectangle Fill="#DD040406"/>
+            <Border MinWidth="320" MaxWidth="500" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderThemeBrush}" BorderThickness="1" CornerRadius="26" Padding="32,28">
+                <Border.Effect><DropShadowEffect BlurRadius="70" ShadowDepth="0" Opacity="0.65" Color="Black"/></Border.Effect>
+                <StackPanel>
+                    <Grid Width="72" Height="72" HorizontalAlignment="Center">
+                        <Ellipse Fill="{DynamicResource AccentBrush}" Opacity="0.16"/>
+                        <TextBlock Text="✨" FontSize="30" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="Что нового" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                    <TextBlock x:Name="WhatsNewVersion" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto" Margin="0,18,0,22">
+                        <ItemsControl x:Name="WhatsNewList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource RowBgBrush}" BorderBrush="{DynamicResource BorderThemeBrush}" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13.5" LineHeight="19"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Button x:Name="WhatsNewButton" Style="{StaticResource UpdateButtonStyle}" Height="50" FontSize="15.5" Content="Понятно" Click="WhatsNewClose_Click" IsDefault="True"/>
+                </StackPanel>
+            </Border>
+        </Grid>
         <!-- Update prompt: dims everything, asks "Update / Later", then shows the progress ring -->
         <Grid x:Name="UpdateOverlay" Visibility="Collapsed" Panel.ZIndex="100">
             <Rectangle Fill="#DD040406"/>
